@@ -1,89 +1,126 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import { supplierApi, formatRupees, formatToken, ORDER_STATUS_META } from '../../utils/api';
-import type { GrainOrder } from '../../types/graingo';
+import { supplierApi, formatRupees, formatToken } from '../../utils/api';
+import type { CustomerAccount, GrainOrder } from '../../types/graingo';
+import { LedgerCard, StatusBadge } from '../shared/GrainGoPrimitives';
+
+interface CustomerProfileResponse {
+  customer: CustomerAccount;
+  orders: GrainOrder[];
+  summary: {
+    totalOrders: number;
+    grindingOrders: number;
+    readymadeOrders: number;
+    totalSpent: number;
+  };
+}
 
 const CustomerProfile: React.FC = () => {
-  const { id } = useParams();
-  const [customer, setCustomer] = useState<any>(null);
-  const [orders, setOrders] = useState<GrainOrder[]>([]);
-  const [summary, setSummary] = useState({ totalOrders: 0, grindingOrders: 0, readymadeOrders: 0, totalSpent: 0 });
+  const { id } = useParams<{ id: string }>();
+  const [data, setData] = useState<CustomerProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!id) return;
+    setLoading(true);
     supplierApi
-      .get(`/customers/${id}`)
-      .then((res) => {
-        setCustomer(res.data.customer);
-        setOrders(res.data.orders || []);
-        setSummary(res.data.summary || summary);
-      })
+      .get<CustomerProfileResponse>(`/customers/${id}`)
+      .then((res) => setData(res.data))
       .finally(() => setLoading(false));
   }, [id]);
 
-  if (loading) return <div className="p-8 text-sm text-on-surface-variant">Loading customer ledger...</div>;
-  if (!customer) return <div className="p-8 text-sm text-error">Customer not found.</div>;
+  if (loading) {
+    return (
+      <div className="bg-surface-container-lowest border border-outline-variant rounded p-10 text-center text-sm text-on-surface-variant">
+        Loading customer ledger...
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="bg-surface-container-lowest border border-outline-variant rounded p-10 text-center text-sm text-on-surface-variant">
+        Customer record not found.
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      <Link to="/owner/customers" className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+    <div className="space-y-5">
+      <Link
+        to="/owner/customers"
+        className="inline-flex items-center gap-1.5 text-xs font-bold text-on-surface-variant hover:text-primary"
+      >
         <ArrowLeft className="w-4 h-4" />
         Back to Customers
       </Link>
 
-      <div className="rounded border border-outline bg-surface-container-lowest p-6 flex flex-wrap justify-between gap-4">
-        <div>
-          <h1 className="font-display font-bold text-2xl text-on-surface">{customer.name}</h1>
-          <p className="text-sm text-on-surface-variant mt-1">
-            {customer.phone} · {customer.address}
-          </p>
+      <LedgerCard
+        title={data.customer.name}
+        subtitle={`${data.customer.phone} · ${data.customer.address}`}
+      >
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="p-3 rounded bg-surface-container-low border border-outline-variant">
+            <p className="text-[11px] font-bold text-on-surface-variant">Total Orders</p>
+            <p className="font-mono-tabular text-xl font-bold text-on-surface mt-0.5">
+              {data.summary.totalOrders}
+            </p>
+          </div>
+          <div className="p-3 rounded bg-surface-container-low border border-outline-variant">
+            <p className="text-[11px] font-bold text-on-surface-variant">Grinding Slots</p>
+            <p className="font-mono-tabular text-xl font-bold text-secondary mt-0.5">
+              {data.summary.grindingOrders}
+            </p>
+          </div>
+          <div className="p-3 rounded bg-surface-container-low border border-outline-variant">
+            <p className="text-[11px] font-bold text-on-surface-variant">Readymade Atta</p>
+            <p className="font-mono-tabular text-xl font-bold text-primary mt-0.5">
+              {data.summary.readymadeOrders}
+            </p>
+          </div>
+          <div className="p-3 rounded bg-surface-container-low border border-outline-variant">
+            <p className="text-[11px] font-bold text-on-surface-variant">Total Spend</p>
+            <p className="font-mono-tabular text-xl font-bold text-primary mt-0.5">
+              {formatRupees(data.summary.totalSpent)}
+            </p>
+          </div>
         </div>
-        <div className="flex gap-6 text-right">
-          <div>
-            <p className="text-xs font-bold text-on-surface-variant">Grinding Slots</p>
-            <p className="font-mono-tabular text-2xl font-bold text-on-surface">{summary.grindingOrders}</p>
-          </div>
-          <div>
-            <p className="text-xs font-bold text-on-surface-variant">Atta Orders</p>
-            <p className="font-mono-tabular text-2xl font-bold text-on-surface">{summary.readymadeOrders}</p>
-          </div>
-          <div>
-            <p className="text-xs font-bold text-on-surface-variant">Total Billed</p>
-            <p className="font-mono-tabular text-2xl font-bold text-primary">{formatRupees(summary.totalSpent)}</p>
-          </div>
-        </div>
-      </div>
+      </LedgerCard>
 
-      <div className="rounded border border-outline bg-surface-container-lowest overflow-hidden">
-        <div className="px-5 py-3 bg-surface-container-low border-b border-outline-variant">
-          <h2 className="font-display font-bold text-base text-on-surface">Order &amp; Milling History</h2>
-        </div>
-        <div className="divide-y divide-outline-variant">
-          {orders.length === 0 ? (
-            <div className="p-8 text-center text-sm text-on-surface-variant">No orders recorded yet.</div>
-          ) : (
-            orders.map((ord) => (
-              <div key={ord._id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+      <LedgerCard title="Grinding & Atta History">
+        {data.orders.length === 0 ? (
+          <p className="text-xs text-on-surface-variant">No orders recorded yet.</p>
+        ) : (
+          <div className="divide-y divide-outline-variant">
+            {data.orders.map((order) => (
+              <div
+                key={order._id}
+                className="py-3.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3"
+              >
                 <div>
-                  <p className="font-semibold text-on-surface">
-                    {ord.orderType === 'CUSTOM_GRINDING'
-                      ? `Token ${formatToken(ord.tokenNumber)} · ${ord.grainType} ${ord.approxWeightKg} kg (${ord.grindingTexture})`
-                      : (ord.items || []).map((i) => `${i.name} ${i.packSizeKg}kg × ${i.quantity}`).join(', ')}
+                  <p className="text-xs font-bold text-on-surface">
+                    {order.orderType === 'CUSTOM_GRINDING'
+                      ? `Token ${formatToken(order.tokenNumber)} · ${order.grainType} (${order.approxWeightKg} kg, ${order.grindingTexture})`
+                      : (order.items || [])
+                          .map((i) => `${i.name} ${i.packSizeKg}kg × ${i.quantity}`)
+                          .join(', ')}
                   </p>
-                  <p className="text-xs text-on-surface-variant mt-0.5">
-                    {new Date(ord.createdAt).toLocaleDateString()} · {ORDER_STATUS_META[ord.status].label}
+                  <p className="font-mono-tabular text-[11px] text-on-surface-variant mt-0.5">
+                    {String(order.createdAt).slice(0, 10)}
                   </p>
                 </div>
-                <p className="font-mono-tabular font-bold text-on-surface">
-                  {formatRupees(ord.priceBreakdown?.totalAmount || 0)}
-                </p>
+                <div className="flex items-center gap-3">
+                  <span className="font-mono-tabular text-sm font-bold text-primary">
+                    {formatRupees(order.priceBreakdown?.totalAmount || 0)}
+                  </span>
+                  <StatusBadge status={order.status} />
+                </div>
               </div>
-            ))
-          )}
-        </div>
-      </div>
+            ))}
+          </div>
+        )}
+      </LedgerCard>
     </div>
   );
 };

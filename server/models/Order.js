@@ -148,6 +148,31 @@ const orderSchema = new mongoose.Schema({
   timestamps: true
 });
 
+orderSchema.pre('validate', function (next) {
+  if (this.orderType === 'CUSTOM_GRINDING') {
+    if (!this.grainType) {
+      this.invalidate('grainType', 'grainType is required for CUSTOM_GRINDING orders');
+    }
+    if (!this.approxWeightKg || this.approxWeightKg < 1) {
+      this.invalidate('approxWeightKg', 'approxWeightKg must be at least 1 kg for CUSTOM_GRINDING orders');
+    }
+    if (!this.grindingTexture) {
+      this.invalidate('grindingTexture', 'grindingTexture is required for CUSTOM_GRINDING orders');
+    }
+    if (!this.slotDate) {
+      this.invalidate('slotDate', 'slotDate is required for CUSTOM_GRINDING orders');
+    }
+    if (!this.slotTime) {
+      this.invalidate('slotTime', 'slotTime is required for CUSTOM_GRINDING orders');
+    }
+  } else if (this.orderType === 'READYMADE_ATTA') {
+    if (!Array.isArray(this.items) || this.items.length === 0) {
+      this.invalidate('items', 'At least one readymade atta item is required for READYMADE_ATTA orders');
+    }
+  }
+  next();
+});
+
 orderSchema.index({ supplier: 1, slotDate: 1, tokenNumber: 1 });
 orderSchema.index({ customer: 1, createdAt: -1 });
 orderSchema.index({ supplier: 1, orderType: 1, createdAt: -1 });

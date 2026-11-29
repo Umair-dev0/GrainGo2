@@ -1,20 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { IndianRupee, CheckCircle2 } from 'lucide-react';
 import { supplierApi, formatRupees } from '../../utils/api';
 import type { PaymentRecord } from '../../types/graingo';
+import { LedgerCard, EmptyState } from '../shared/GrainGoPrimitives';
+
+interface PaymentsResponse {
+  payments: PaymentRecord[];
+  totalCollected: number;
+  totalPending: number;
+}
 
 const PaymentList: React.FC = () => {
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [totalCollected, setTotalCollected] = useState(0);
-  const [totalPending, setTotalPending] = useState(0);
+  const [data, setData] = useState<PaymentsResponse>({
+    payments: [],
+    totalCollected: 0,
+    totalPending: 0,
+  });
   const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const loadPayments = async () => {
+    setLoading(true);
     try {
-      const res = await supplierApi.get('/payments');
-      setPayments(res.data.payments || []);
-      setTotalCollected(res.data.totalCollected || 0);
-      setTotalPending(res.data.totalPending || 0);
+      const res = await supplierApi.get<PaymentsResponse>('/payments');
+      setData(res.data);
     } finally {
       setLoading(false);
     }
@@ -24,83 +33,96 @@ const PaymentList: React.FC = () => {
     loadPayments();
   }, []);
 
-  const markCollected = async (id: string) => {
-    await supplierApi.put(`/payments/${id}/collect`);
-    await loadPayments();
+  const handleMarkCollected = async (paymentId: string) => {
+    setBusyId(paymentId);
+    try {
+      await supplierApi.put(`/payments/${paymentId}/collect`);
+      await loadPayments();
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
-        <h1 className="font-display font-bold text-2xl text-on-surface">Payments Ledger</h1>
-        <p className="text-sm text-on-surface-variant mt-0.5">
-          Track grinding pisai charges and packaged atta collections.
+        <p className="text-xs font-bold uppercase tracking-wider text-secondary">
+          Collections Ledger
         </p>
+        <h1 className="font-display font-bold text-2xl sm:text-3xl text-on-surface">
+          Payments &amp; Settlements
+        </h1>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="p-5 rounded border border-outline-variant bg-surface-container-lowest">
-          <p className="text-xs font-bold text-on-surface-variant">Collected Total</p>
-          <p className="font-mono-tabular text-3xl font-bold text-primary mt-1">{formatRupees(totalCollected)}</p>
+        <div className="bg-surface-container-lowest border border-outline rounded p-4">
+          <p className="text-xs font-bold text-on-surface-variant">Total Collected</p>
+          <p className="font-mono-tabular text-2xl font-bold text-primary mt-1">
+            {formatRupees(data.totalCollected)}
+          </p>
         </div>
-        <div className="p-5 rounded border border-outline-variant bg-surface-container-lowest">
-          <p className="text-xs font-bold text-on-surface-variant">Pending at Counter</p>
-          <p className="font-mono-tabular text-3xl font-bold text-secondary mt-1">{formatRupees(totalPending)}</p>
+        <div className="bg-surface-container-lowest border border-outline rounded p-4">
+          <p className="text-xs font-bold text-on-surface-variant">Pending Counter Collection</p>
+          <p className="font-mono-tabular text-2xl font-bold text-secondary mt-1">
+            {formatRupees(data.totalPending)}
+          </p>
         </div>
       </div>
 
-      <div className="rounded border border-outline bg-surface-container-lowest overflow-hidden">
+      <LedgerCard title={`Payment Entries (${data.payments.length})`}>
         {loading ? (
-          <div className="p-8 text-center text-sm text-on-surface-variant">Loading ledger...</div>
-        ) : payments.length === 0 ? (
-          <div className="p-8 text-center text-sm text-on-surface-variant">No payment entries yet.</div>
+          <p className="text-xs text-on-surface-variant py-6 text-center">Loading payments...</p>
+        ) : data.payments.length === 0 ? (
+          <EmptyState
+            icon={<IndianRupee className="w-6 h-6" />}
+            title="No payment entries yet"
+            description="Grinding and readymade atta order payments will appear here automatically."
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-outline-variant bg-surface-container-low text-xs font-bold text-on-surface-variant">
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Customer</th>
-                  <th className="py-3 px-4">Description</th>
-                  <th className="py-3 px-4">Method</th>
-                  <th className="py-3 px-4 text-right">Amount</th>
-                  <th className="py-3 px-4 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant text-sm">
-                {payments.map((p) => (
-                  <tr key={p._id} className="hover:bg-surface-container-low/40">
-                    <td className="py-3.5 px-4 font-mono-tabular text-xs text-on-surface-variant">
-                      {new Date(p.paymentDate).toLocaleDateString()}
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-on-surface">{p.customer?.name}</td>
-                    <td className="py-3.5 px-4 text-xs text-on-surface-variant">{p.notes || p.paymentType}</td>
-                    <td className="py-3.5 px-4 text-xs uppercase text-on-surface-variant">{p.paymentMethod}</td>
-                    <td className="py-3.5 px-4 text-right font-mono-tabular font-bold text-on-surface">
-                      {formatRupees(p.amount)}
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      {p.status === 'completed' ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Paid
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => markCollected(p._id)}
-                          className="px-3 py-1 rounded text-xs font-semibold bg-primary text-on-primary hover:bg-primary-container cursor-pointer"
-                        >
-                          Mark Collected
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="divide-y divide-outline-variant">
+            {data.payments.map((p) => (
+              <div
+                key={p._id}
+                className="py-3.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div>
+                  <p className="text-sm font-bold text-on-surface">
+                    {p.customer?.name}{' '}
+                    <span className="font-mono-tabular text-xs font-normal text-on-surface-variant">
+                      ({p.customer?.phone})
+                    </span>
+                  </p>
+                  <p className="text-xs text-on-surface-variant mt-0.5">
+                    {p.notes || p.paymentType.replace(/_/g, ' ')} ·{' '}
+                    <span className="uppercase font-bold">{p.paymentMethod}</span>
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="font-mono-tabular text-sm font-bold text-on-surface">
+                    {formatRupees(p.amount)}
+                  </span>
+                  {p.status === 'completed' ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-surface-variant text-primary border border-primary/30">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Collected
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busyId === p._id}
+                      onClick={() => handleMarkCollected(p._id)}
+                      className="px-3 py-1.5 rounded bg-primary text-on-primary text-xs font-bold hover:bg-primary-container cursor-pointer"
+                    >
+                      Mark Collected
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         )}
-      </div>
+      </LedgerCard>
     </div>
   );
 };

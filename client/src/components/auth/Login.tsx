@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Mail, Lock, Store, Sparkles } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { CustomerHeader, LedgerCard } from '../shared/GrainGoPrimitives';
+import Footer from '../layout/Footer';
 
 const Login: React.FC = () => {
   const { login, loading } = useAuth();
   const navigate = useNavigate();
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -13,8 +17,8 @@ const Login: React.FC = () => {
     e.preventDefault();
     setError('');
     try {
-      await login(email, password);
-      navigate('/owner/dashboard');
+      await login(email.trim(), password);
+      navigate('/owner/dashboard', { replace: true });
     } catch (err: any) {
       setError(err.message || 'Sign in failed');
     }
@@ -24,96 +28,94 @@ const Login: React.FC = () => {
     setError('');
     try {
       await login('ganesh@graingo.in', 'mill1234');
-      navigate('/owner/dashboard');
+      navigate('/owner/dashboard', { replace: true });
     } catch (err: any) {
-      setError(err.message || 'Demo sign in failed');
+      setError(err.message || 'Demo login failed');
     }
   };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col justify-center px-6 py-12">
-      <div className="max-w-md w-full mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <Link to="/" className="font-display font-bold text-2xl text-primary">
-            GrainGo
-          </Link>
-          <Link to="/customer" className="text-xs font-semibold text-on-surface-variant hover:text-primary">
-            Customer Storefront
-          </Link>
-        </div>
-
-        <div className="rounded border border-outline bg-surface-container-lowest overflow-hidden">
-          <div className="px-6 py-4 bg-surface-container-low border-b border-outline-variant">
-            <h1 className="font-display font-bold text-xl text-on-surface">Chakki Owner Sign In</h1>
-            <p className="text-xs text-on-surface-variant mt-0.5">
-              Manage your live token queue, pisai rates, and packaged atta catalog.
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="p-6 space-y-4">
+    <div className="min-h-screen flex flex-col bg-background">
+      <CustomerHeader />
+      <main className="flex-1 max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-10 flex items-center justify-center">
+        <div className="w-full max-w-md animate-surface-enter">
+          <LedgerCard
+            title="Chakki Mill Owner Sign In"
+            subtitle="Access your live token queue board, grinding rates, time slots, and readymade atta catalog."
+          >
             {error && (
-              <div className="p-3 rounded border border-error bg-error-container text-xs font-semibold text-on-error-container">
+              <div className="mb-4 px-3.5 py-2.5 rounded bg-error-container border border-error/30 text-on-error-container text-xs font-bold">
                 {error}
               </div>
             )}
 
-            <div>
-              <label htmlFor="owner-email" className="block text-xs font-bold text-on-surface-variant mb-1.5">
-                Email Address
-              </label>
-              <input
-                id="owner-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="owner@chakkimill.in"
-                className="w-full px-3.5 py-2.5 rounded border border-outline-variant text-sm focus:outline-none focus:border-primary"
-              />
-            </div>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-on-surface mb-1.5">
+                  Mill Owner Email
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="ganesh@graingo.in"
+                    className="w-full pl-9 pr-3 py-2.5 rounded border border-outline bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
 
-            <div>
-              <label htmlFor="owner-password" className="block text-xs font-bold text-on-surface-variant mb-1.5">
-                Password
-              </label>
-              <input
-                id="owner-password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                className="w-full px-3.5 py-2.5 rounded border border-outline-variant text-sm focus:outline-none focus:border-primary"
-              />
-            </div>
+              <div>
+                <label className="block text-xs font-bold text-on-surface mb-1.5">
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full pl-9 pr-3 py-2.5 rounded border border-outline bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 rounded bg-primary text-on-primary text-sm font-semibold hover:bg-primary-container transition-colors duration-state-change cursor-pointer"
-            >
-              {loading ? 'Signing In...' : 'Sign In to Mill Portal'}
-            </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded bg-primary text-on-primary text-sm font-bold hover:bg-primary-container transition-colors duration-state-change disabled:opacity-50 cursor-pointer"
+              >
+                <Store className="w-4 h-4" />
+                <span>{loading ? 'Opening Desk...' : 'Open Mill Operator Desk'}</span>
+              </button>
+            </form>
 
-            <div className="pt-3 border-t border-outline-variant space-y-2.5">
+            <div className="mt-5 pt-5 border-t border-outline-variant space-y-3">
               <button
                 type="button"
                 disabled={loading}
                 onClick={handleDemoOwner}
-                className="w-full py-2.5 rounded border border-primary text-primary text-xs font-bold hover:bg-surface-variant transition-colors duration-state-change cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded border border-primary bg-surface-container-low text-primary text-xs font-bold hover:bg-surface-variant transition-colors duration-state-change cursor-pointer"
               >
-                Try Demo Mill Owner (Shree Ganesh Stone Chakki)
+                <Sparkles className="w-4 h-4 text-secondary" />
+                <span>Demo Mill Login (Shree Ganesh Stone Chakki)</span>
               </button>
+
               <p className="text-xs text-center text-on-surface-variant">
-                New flour mill?{' '}
-                <Link to="/register" className="font-bold text-primary hover:underline">
+                Want to list your flour mill on GrainGo?{' '}
+                <Link to="/owner/register" className="font-bold text-primary hover:underline">
                   Register your Chakki
                 </Link>
               </p>
             </div>
-          </form>
+          </LedgerCard>
         </div>
-      </div>
+      </main>
+      <Footer />
     </div>
   );
 };

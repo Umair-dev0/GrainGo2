@@ -1,10 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Play, Power, RefreshCw } from 'lucide-react';
-import { supplierApi, formatToken, formatRupees, ORDER_STATUS_META } from '../../utils/api';
+import {
+  Power,
+  SkipForward,
+  RefreshCw,
+  Wheat,
+  ShoppingBag,
+  IndianRupee,
+  Users,
+  ArrowRight,
+  CheckCircle2,
+} from 'lucide-react';
+import { supplierApi, formatRupees, formatToken } from '../../utils/api';
+import { useAuth } from '../../contexts/AuthContext';
 import type { GrainOrder, OrderStatus } from '../../types/graingo';
+import { LedgerCard, StatusBadge, EmptyState } from '../shared/GrainGoPrimitives';
 
-interface DashboardData {
+interface DashboardStats {
   machine: {
     businessName: string;
     isMachineOpen: boolean;
@@ -25,450 +37,335 @@ interface DashboardData {
   readymadeOrders: GrainOrder[];
 }
 
-const Dashboard: React.FC = () => {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'grinding' | 'readymade'>('grinding');
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState('');
+const NEXT_STATUS_ACTION: Partial<
+  Record<OrderStatus, { next: OrderStatus; label: string }>
+> = {
+  TOKEN_BOOKED: { next: 'GRAIN_RECEIVED', label: 'Mark Grain Received' },
+  GRAIN_RECEIVED: { next: 'GRINDING_IN_PROGRESS', label: 'Start Grinding' },
+  GRINDING_IN_PROGRESS: { next: 'READY', label: 'Mark Ready' },
+  READY: { next: 'COMPLETED', label: 'Complete Handover' },
+  OUT_FOR_DELIVERY: { next: 'COMPLETED', label: 'Mark Delivered' },
+};
 
-  const fetchDashboard = async () => {
+const Dashboard: React.FC = () => {
+  const { refreshProfile } = useAuth();
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
     try {
-      setError('');
-      const res = await supplierApi.get('/dashboard/stats');
-      setData(res.data);
+      const res = await supplierApi.get<DashboardStats>('/dashboard/stats');
+      setStats(res.data);
     } catch {
-      setError('Unable to load mill ledger. Please refresh.');
+      setMessage('Could not load live queue board.');
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchDashboard();
   }, []);
 
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
   const handleToggleMachine = async () => {
-    if (!data) return;
-    setBusyId('machine-toggle');
+    if (!stats) return;
+    setBusyAction('machine');
+    setMessage('');
     try {
       await supplierApi.put('/supplier-settings/machine', {
-        isMachineOpen: !data.machine.isMachineOpen,
+        isMachineOpen: !stats.machine.isMachineOpen,
       });
-      await fetchDashboard();
+      await Promise.all([loadDashboard(), refreshProfile()]);
+      setMessage(
+        stats.machine.isMachineOpen
+          ? 'Chakki marked Closed — new bookings paused.'
+          : 'Chakki is now Open for grinding slots and atta orders.'
+      );
     } finally {
-      setBusyId(null);
+      setBusyAction(null);
     }
   };
 
   const handleAdvanceToken = async () => {
-    setBusyId('advance-token');
+    setBusyAction('token');
+    setMessage('');
     try {
-      await supplierApi.post('/orders/advance-token', {});
-      await fetchDashboard();
+      const res = await supplierApi.post('/orders/advance-token');
+      await Promise.all([loadDashboard(), refreshProfile()]);
+      setMessage(`Live serving board updated to Token ${formatToken(res.data.currentServingToken)}.`);
     } finally {
-      setBusyId(null);
+      setBusyAction(null);
     }
   };
 
-  const handleStatusUpdate = async (orderId: string, status: OrderStatus, advanceToken = false) => {
-    setBusyId(orderId);
+  const handleOrderStep = async (order: GrainOrder, nextStatus: OrderStatus) => {
+    setBusyAction(order._id);
+    setMessage('');
     try {
-      await supplierApi.put(`/orders/${orderId}/status`, { status, advanceToken });
-      await fetchDashboard();
+      const resolvedNext =
+        order.status === 'READY' && order.serviceMode === 'HOME_PICKUP_DELIVERY'
+          ? 'OUT_FOR_DELIVERY'
+          : nextStatus;
+      await supplierApi.put(`/orders/${order._id}/status`, {
+        status: resolvedNext,
+        advanceToken: resolvedNext === 'READY',
+      });
+      await Promise.all([loadDashboard(), refreshProfile()]);
+      setMessage(
+        `Token ${formatToken(order.tokenNumber)} updated to ${resolvedNext.replace(/_/g, ' ')}.`
+      );
     } finally {
-      setBusyId(null);
+      setBusyAction(null);
     }
   };
 
-  if (loading) {
+  if (loading && !stats) {
     return (
-      <div className="space-y-6">
-        <div className="h-28 rounded border border-outline-variant bg-surface-container-low animate-pulse" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-24 rounded border border-outline-variant bg-surface-container-lowest animate-pulse" />
-          ))}
-        </div>
+      <div className="bg-surface-container-lowest border border-outline-variant rounded p-10 text-center text-sm text-on-surface-variant">
+        Loading live Chakki queue board...
       </div>
     );
   }
 
-  if (error || !data) {
-    return (
-      <div className="p-6 rounded border border-error bg-error-container text-on-error-container flex items-center justify-between">
-        <p className="text-sm font-semibold">{error || 'Dashboard unavailable'}</p>
-        <button
-          type="button"
-          onClick={fetchDashboard}
-          className="px-3 py-1.5 rounded bg-error text-on-error text-xs font-semibold cursor-pointer"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
+  if (!stats) return null;
 
-  const { machine, overview, grindingQueue, readymadeOrders } = data;
-  const queueProgressPct =
-    machine.lastIssuedToken > 0
-      ? Math.min(100, Math.round((machine.currentServingToken / machine.lastIssuedToken) * 100))
-      : 0;
+  const activeQueue = stats.grindingQueue.filter(
+    (o) => !['COMPLETED', 'CANCELLED'].includes(o.status)
+  );
 
   return (
     <div className="space-y-6">
-      {/* Live Mill Status & Serving Token Board */}
-      <section className="rounded border border-outline bg-surface-container-lowest overflow-hidden">
-        <div className="px-6 py-4 bg-surface-container-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-secondary">
+            Live Machine &amp; Queue Desk
+          </p>
+          <h1 className="font-display font-bold text-2xl sm:text-3xl text-on-surface">
+            {stats.machine.businessName}
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={loadDashboard}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-outline bg-surface-container-lowest text-xs font-bold text-on-surface hover:border-primary cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Refresh Board
+        </button>
+      </div>
+
+      {message && (
+        <div className="px-4 py-3 rounded bg-surface-variant border border-primary/30 text-primary text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{message}</span>
+        </div>
+      )}
+
+      {/* Primary Operator Controls: Machine Toggle + Live Serving Token */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <section className="bg-surface-container-lowest border border-outline rounded p-5 flex items-center justify-between gap-4">
           <div>
-            <h1 className="font-display font-bold text-2xl text-on-surface">{machine.businessName}</h1>
-            <p className="text-sm text-on-surface-variant mt-0.5">
-              Live Chakki token board &amp; daily flour production ledger
+            <p className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+              Chakki Power Status
             </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={busyId === 'machine-toggle'}
-              onClick={handleToggleMachine}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-semibold border transition-colors duration-state-change cursor-pointer ${
-                machine.isMachineOpen
-                  ? 'bg-primary text-on-primary border-primary hover:bg-primary-container'
-                  : 'bg-error-container text-on-error-container border-error hover:opacity-90'
+            <p
+              className={`font-display font-bold text-2xl mt-1 ${
+                stats.machine.isMachineOpen ? 'text-primary' : 'text-error'
               }`}
             >
-              <Power className="w-4 h-4" />
-              <span>{machine.isMachineOpen ? 'Chakki Open' : 'Chakki Closed'}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={busyId === 'advance-token'}
-              onClick={handleAdvanceToken}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-semibold border border-outline bg-surface-container-lowest text-on-surface hover:bg-surface-container-low transition-colors duration-state-change cursor-pointer"
-            >
-              <ArrowRight className="w-4 h-4" />
-              <span>Advance Serving Token</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
-          <div>
-            <p className="text-xs font-bold text-on-surface-variant">Now Serving Token</p>
-            <p className="font-mono-tabular text-4xl font-bold text-secondary mt-1">
-              {formatToken(machine.currentServingToken)}
+              {stats.machine.isMachineOpen ? 'Machine Open' : 'Machine Closed'}
             </p>
             <p className="text-xs text-on-surface-variant mt-1">
-              Last issued today: <span className="font-mono-tabular font-bold text-on-surface">{formatToken(machine.lastIssuedToken)}</span>
+              Capacity:{' '}
+              <span className="font-mono-tabular font-bold text-on-surface">
+                {stats.machine.maxCapacityKgPerHour} kg/hr
+              </span>
             </p>
           </div>
+          <button
+            type="button"
+            disabled={busyAction === 'machine'}
+            onClick={handleToggleMachine}
+            className={`inline-flex items-center gap-2 px-4 py-3 rounded text-xs font-bold border transition-colors duration-state-change cursor-pointer ${
+              stats.machine.isMachineOpen
+                ? 'bg-error-container text-on-error-container border-error/30 hover:bg-error hover:text-on-error'
+                : 'bg-primary text-on-primary border-primary hover:bg-primary-container'
+            }`}
+          >
+            <Power className="w-4 h-4" />
+            <span>{stats.machine.isMachineOpen ? 'Close Mill' : 'Open Mill'}</span>
+          </button>
+        </section>
 
-          <div className="md:col-span-2 space-y-2">
-            <div className="flex items-center justify-between text-xs text-on-surface-variant">
-              <span>Daily Token Queue Progress</span>
-              <span className="font-mono-tabular font-bold text-on-surface">{queueProgressPct}% served</span>
-            </div>
-            <div className="w-full h-3 rounded-[2px] bg-surface-container-high overflow-hidden border border-outline-variant">
-              <div
-                className="h-full bg-primary transition-[width] duration-progress-fill"
-                style={{ width: `${queueProgressPct}%` }}
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant pt-1">
-              <span>
-                Machine Capacity: <strong className="font-mono-tabular text-on-surface">{machine.maxCapacityKgPerHour} kg/hr</strong>
+        <section className="bg-surface-container-lowest border border-outline rounded p-5 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+              Live Serving Token
+            </p>
+            <div className="flex items-baseline gap-3 mt-1">
+              <span className="font-mono-tabular text-3xl font-bold text-secondary">
+                {formatToken(stats.machine.currentServingToken)}
               </span>
-              <Link to="/owner/settings" className="font-semibold text-primary hover:underline">
-                Configure Rates &amp; Slots
-              </Link>
+              <span className="text-xs font-mono-tabular text-on-surface-variant">
+                of {formatToken(stats.machine.lastIssuedToken)} issued today
+              </span>
             </div>
           </div>
-        </div>
-      </section>
+          <button
+            type="button"
+            disabled={busyAction === 'token'}
+            onClick={handleAdvanceToken}
+            className="inline-flex items-center gap-2 px-4 py-3 rounded bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors duration-state-change cursor-pointer"
+          >
+            <SkipForward className="w-4 h-4" />
+            <span>Call Next Token</span>
+          </button>
+        </section>
+      </div>
 
-      {/* 4-Column KPI Ledger Strip */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded border border-outline-variant bg-surface-container-lowest">
-          <p className="text-xs font-bold text-on-surface-variant">Active Grinding Queue</p>
-          <p className="font-mono-tabular text-3xl font-bold text-on-surface mt-2">
-            {overview.activeTokensCount}
-          </p>
-          <p className="text-xs text-on-surface-variant mt-1">
-            Total booked: <span className="font-mono-tabular font-semibold">{overview.totalKgBooked} kg</span>
-          </p>
-        </div>
-
-        <div className="p-5 rounded border border-outline-variant bg-surface-container-lowest">
-          <p className="text-xs font-bold text-on-surface-variant">Readymade Atta Orders</p>
-          <p className="font-mono-tabular text-3xl font-bold text-on-surface mt-2">
-            {overview.readymadeOrdersCount}
-          </p>
-          <p className="text-xs text-on-surface-variant mt-1">
-            Monthly subscriptions: <span className="font-mono-tabular font-semibold text-primary">{overview.activeSubscriptions} active</span>
-          </p>
-        </div>
-
-        <div className="p-5 rounded border border-outline-variant bg-surface-container-lowest">
-          <p className="text-xs font-bold text-on-surface-variant">Ledger Revenue</p>
-          <p className="font-mono-tabular text-3xl font-bold text-primary mt-2">
-            {formatRupees(overview.totalRevenue)}
-          </p>
-          <p className="text-xs text-on-surface-variant mt-1">
-            Pending collection: <span className="font-mono-tabular font-semibold text-secondary">{formatRupees(overview.pendingPayments)}</span>
-          </p>
-        </div>
-
-        <div className="p-5 rounded border border-outline-variant bg-surface-container-lowest">
-          <p className="text-xs font-bold text-on-surface-variant">Neighbourhood Customers</p>
-          <p className="font-mono-tabular text-3xl font-bold text-on-surface mt-2">
-            {overview.totalCustomers}
-          </p>
-          <p className="text-xs text-on-surface-variant mt-1">
-            Linked households &amp; shops
-          </p>
-        </div>
-      </section>
-
-      {/* Split Dual-Tab Live Operations Preview */}
-      <section className="rounded border border-outline bg-surface-container-lowest overflow-hidden">
-        <div className="px-6 py-3 bg-surface-container-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-4">
-          <div role="tablist" className="flex items-center gap-2">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'grinding'}
-              onClick={() => setActiveTab('grinding')}
-              className={`px-4 py-2 rounded text-sm font-semibold transition-colors duration-state-change whitespace-nowrap cursor-pointer ${
-                activeTab === 'grinding'
-                  ? 'bg-primary text-on-primary'
-                  : 'text-on-surface-variant hover:bg-surface-container'
-              }`}
-            >
-              Today&apos;s Grinding Queue ({grindingQueue.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'readymade'}
-              onClick={() => setActiveTab('readymade')}
-              className={`px-4 py-2 rounded text-sm font-semibold transition-colors duration-state-change whitespace-nowrap cursor-pointer ${
-                activeTab === 'readymade'
-                  ? 'bg-primary text-on-primary'
-                  : 'text-on-surface-variant hover:bg-surface-container'
-              }`}
-            >
-              Readymade Atta Orders ({readymadeOrders.length})
-            </button>
+      {/* KPI Ledger Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-surface-container-lowest border border-outline-variant rounded p-4">
+          <div className="flex items-center justify-between text-on-surface-variant">
+            <span className="text-xs font-bold">Active Tokens</span>
+            <Wheat className="w-4 h-4 text-secondary" />
           </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={fetchDashboard}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant hover:text-primary cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Refresh
-            </button>
-            <Link to="/owner/orders" className="text-xs font-semibold text-primary hover:underline">
-              Full Queue Board
-            </Link>
-          </div>
+          <p className="font-mono-tabular text-2xl font-bold text-on-surface mt-2">
+            {stats.overview.activeTokensCount}
+          </p>
+          <p className="text-[11px] font-mono-tabular text-on-surface-variant mt-0.5">
+            {stats.overview.totalKgBooked} kg booked
+          </p>
         </div>
 
-        {activeTab === 'grinding' ? (
-          <div key="tab-grinding" className="animate-surface-enter overflow-x-auto">
-            {grindingQueue.length === 0 ? (
-              <div className="p-8 text-center text-sm text-on-surface-variant">
-                No grinding tokens booked yet today.
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-outline-variant bg-surface-container-low/60 text-xs font-bold text-on-surface-variant">
-                    <th className="py-3 px-4">Token</th>
-                    <th className="py-3 px-4">Customer &amp; Slot</th>
-                    <th className="py-3 px-4">Grain &amp; Weight</th>
-                    <th className="py-3 px-4">Texture &amp; Cleaning</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Quick Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline-variant text-sm">
-                  {grindingQueue.slice(0, 6).map((ord) => {
-                    const meta = ORDER_STATUS_META[ord.status];
-                    return (
-                      <tr key={ord._id} className="hover:bg-surface-container-low/50">
-                        <td className="py-3.5 px-4 font-mono-tabular font-bold text-base text-secondary">
-                          {formatToken(ord.tokenNumber)}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <p className="font-semibold text-on-surface">{ord.customer?.name}</p>
-                          <p className="text-xs text-on-surface-variant font-mono-tabular">
-                            {ord.slotTime} · {ord.serviceMode === 'HOME_PICKUP_DELIVERY' ? 'Home Pickup' : 'Self Drop'}
-                          </p>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <p className="font-semibold text-on-surface">{ord.grainType}</p>
-                          <p className="text-xs font-mono-tabular text-on-surface-variant">
-                            {ord.approxWeightKg} kg · {formatRupees(ord.priceBreakdown?.totalAmount || 0)}
-                          </p>
-                        </td>
-                        <td className="py-3.5 px-4 text-xs">
-                          <span className="inline-block px-2 py-0.5 rounded-[2px] border border-outline-variant bg-surface-container-low font-semibold text-on-surface mr-1.5">
-                            {ord.grindingTexture}
-                          </span>
-                          <span className="text-on-surface-variant">
-                            Safai: <strong>{ord.needsCleaning ? 'Yes' : 'No'}</strong>
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold border ${meta.toneClass}`}>
-                            {meta.label}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 text-right">
-                          {ord.status === 'TOKEN_BOOKED' && (
-                            <button
-                              type="button"
-                              disabled={busyId === ord._id}
-                              onClick={() => handleStatusUpdate(ord._id, 'GRAIN_RECEIVED')}
-                              className="px-3 py-1.5 rounded text-xs font-semibold border border-primary text-primary hover:bg-surface-variant transition-colors duration-state-change whitespace-nowrap cursor-pointer"
-                            >
-                              Mark Grain Received
-                            </button>
-                          )}
-                          {ord.status === 'GRAIN_RECEIVED' && (
-                            <button
-                              type="button"
-                              disabled={busyId === ord._id}
-                              onClick={() => handleStatusUpdate(ord._id, 'GRINDING_IN_PROGRESS')}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded text-xs font-semibold bg-secondary text-on-secondary hover:opacity-95 transition-colors duration-state-change whitespace-nowrap cursor-pointer"
-                            >
-                              <Play className="w-3 h-3" /> Start Grinding
-                            </button>
-                          )}
-                          {ord.status === 'GRINDING_IN_PROGRESS' && (
-                            <button
-                              type="button"
-                              disabled={busyId === ord._id}
-                              onClick={() => handleStatusUpdate(ord._id, 'READY', true)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded text-xs font-semibold bg-primary text-on-primary hover:bg-primary-container transition-colors duration-state-change whitespace-nowrap cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3 h-3" /> Mark Ready &amp; Advance
-                            </button>
-                          )}
-                          {ord.status === 'READY' && (
-                            <button
-                              type="button"
-                              disabled={busyId === ord._id}
-                              onClick={() => handleStatusUpdate(ord._id, 'COMPLETED')}
-                              className="px-3 py-1.5 rounded text-xs font-semibold border border-outline text-on-surface hover:bg-surface-container-low whitespace-nowrap cursor-pointer"
-                            >
-                              Mark Completed
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
+        <div className="bg-surface-container-lowest border border-outline-variant rounded p-4">
+          <div className="flex items-center justify-between text-on-surface-variant">
+            <span className="text-xs font-bold">Atta Orders</span>
+            <ShoppingBag className="w-4 h-4 text-primary" />
           </div>
+          <p className="font-mono-tabular text-2xl font-bold text-on-surface mt-2">
+            {stats.overview.readymadeOrdersCount}
+          </p>
+          <p className="text-[11px] font-mono-tabular text-on-surface-variant mt-0.5">
+            {stats.overview.activeSubscriptions} monthly subs
+          </p>
+        </div>
+
+        <div className="bg-surface-container-lowest border border-outline-variant rounded p-4">
+          <div className="flex items-center justify-between text-on-surface-variant">
+            <span className="text-xs font-bold">Ledger Revenue</span>
+            <IndianRupee className="w-4 h-4 text-primary" />
+          </div>
+          <p className="font-mono-tabular text-2xl font-bold text-primary mt-2">
+            {formatRupees(stats.overview.totalRevenue)}
+          </p>
+          <p className="text-[11px] font-mono-tabular text-secondary mt-0.5">
+            {formatRupees(stats.overview.pendingPayments)} pending
+          </p>
+        </div>
+
+        <div className="bg-surface-container-lowest border border-outline-variant rounded p-4">
+          <div className="flex items-center justify-between text-on-surface-variant">
+            <span className="text-xs font-bold">Households</span>
+            <Users className="w-4 h-4 text-tertiary" />
+          </div>
+          <p className="font-mono-tabular text-2xl font-bold text-on-surface mt-2">
+            {stats.overview.totalCustomers}
+          </p>
+          <p className="text-[11px] text-on-surface-variant mt-0.5">Linked to mill</p>
+        </div>
+      </div>
+
+      {/* Live Grinding Queue Table */}
+      <LedgerCard
+        title={`Live Grinding Queue (${activeQueue.length} active)`}
+        subtitle="Advance tokens as grain arrives, starts stone-milling, and becomes ready for pickup."
+        rightSlot={
+          <Link
+            to="/owner/orders"
+            className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+          >
+            <span>All Orders</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        }
+      >
+        {activeQueue.length === 0 ? (
+          <EmptyState
+            icon={<Wheat className="w-6 h-6" />}
+            title="Queue is clear"
+            description="No active custom grinding tokens right now. New household bookings will appear here automatically."
+          />
         ) : (
-          <div key="tab-readymade" className="animate-surface-enter overflow-x-auto">
-            {readymadeOrders.length === 0 ? (
-              <div className="p-8 text-center text-sm text-on-surface-variant">
-                No readymade atta orders received yet.
-              </div>
-            ) : (
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-outline-variant bg-surface-container-low/60 text-xs font-bold text-on-surface-variant">
-                    <th className="py-3 px-4">Customer</th>
-                    <th className="py-3 px-4">Atta Packs</th>
-                    <th className="py-3 px-4">Plan</th>
-                    <th className="py-3 px-4 text-right">Amount</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline-variant text-sm">
-                  {readymadeOrders.map((ord) => {
-                    const meta = ORDER_STATUS_META[ord.status];
-                    return (
-                      <tr key={ord._id} className="hover:bg-surface-container-low/50">
-                        <td className="py-3.5 px-4">
-                          <p className="font-semibold text-on-surface">{ord.customer?.name}</p>
-                          <p className="text-xs text-on-surface-variant truncate max-w-[220px]">{ord.deliveryAddress}</p>
-                        </td>
-                        <td className="py-3.5 px-4 text-xs text-on-surface">
-                          {(ord.items || []).map((it, idx) => (
-                            <div key={idx}>
-                              {it.name} · <span className="font-mono-tabular font-semibold">{it.packSizeKg} kg × {it.quantity}</span>
-                            </div>
-                          ))}
-                        </td>
-                        <td className="py-3.5 px-4 text-xs">
-                          {ord.isMonthlySubscription ? (
-                            <span className="font-semibold text-primary">
-                              Monthly Auto-Deliver {ord.subscriptionActive ? '(Active)' : '(Paused)'}
-                            </span>
-                          ) : (
-                            <span className="text-on-surface-variant">One-time Pack</span>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 text-right font-mono-tabular font-bold text-on-surface">
-                          {formatRupees(ord.priceBreakdown?.totalAmount || 0)}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold border ${meta.toneClass}`}>
-                            {meta.label}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 text-right">
-                          {ord.status === 'TOKEN_BOOKED' && (
-                            <button
-                              type="button"
-                              disabled={busyId === ord._id}
-                              onClick={() => handleStatusUpdate(ord._id, 'READY')}
-                              className="px-3 py-1.5 rounded text-xs font-semibold bg-primary text-on-primary hover:bg-primary-container whitespace-nowrap cursor-pointer"
-                            >
-                              Pack Ready
-                            </button>
-                          )}
-                          {ord.status === 'READY' && (
-                            <button
-                              type="button"
-                              disabled={busyId === ord._id}
-                              onClick={() => handleStatusUpdate(ord._id, 'OUT_FOR_DELIVERY')}
-                              className="px-3 py-1.5 rounded text-xs font-semibold bg-secondary text-on-secondary whitespace-nowrap cursor-pointer"
-                            >
-                              Dispatch Delivery
-                            </button>
-                          )}
-                          {ord.status === 'OUT_FOR_DELIVERY' && (
-                            <button
-                              type="button"
-                              disabled={busyId === ord._id}
-                              onClick={() => handleStatusUpdate(ord._id, 'COMPLETED')}
-                              className="px-3 py-1.5 rounded text-xs font-semibold border border-primary text-primary hover:bg-surface-variant whitespace-nowrap cursor-pointer"
-                            >
-                              Mark Delivered
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
+          <div className="overflow-x-auto -mx-5 px-5">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                  <th className="py-2.5 pr-3">Token</th>
+                  <th className="py-2.5 px-3">Customer</th>
+                  <th className="py-2.5 px-3">Grain &amp; Spec</th>
+                  <th className="py-2.5 px-3">Slot</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 pl-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline-variant/60 text-xs">
+                {activeQueue.map((order) => {
+                  const nextAction = NEXT_STATUS_ACTION[order.status];
+                  const actionLabel =
+                    order.status === 'READY' && order.serviceMode === 'HOME_PICKUP_DELIVERY'
+                      ? 'Send for Delivery'
+                      : nextAction?.label;
+                  return (
+                    <tr key={order._id} className="hover:bg-surface-container-low/60">
+                      <td className="py-3 pr-3 font-mono-tabular text-base font-bold text-secondary">
+                        {formatToken(order.tokenNumber)}
+                      </td>
+                      <td className="py-3 px-3">
+                        <p className="font-bold text-on-surface">{order.customer?.name}</p>
+                        <p className="font-mono-tabular text-[11px] text-on-surface-variant">
+                          {order.customer?.phone}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3">
+                        <p className="font-bold text-on-surface">
+                          {order.grainType} ·{' '}
+                          <span className="font-mono-tabular">{order.approxWeightKg} kg</span>
+                        </p>
+                        <p className="text-[11px] text-on-surface-variant">
+                          {order.grindingTexture}
+                          {order.needsCleaning ? ' · +Safai' : ''}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3 font-mono-tabular text-on-surface-variant whitespace-nowrap">
+                        {order.slotTime}
+                      </td>
+                      <td className="py-3 px-3">
+                        <StatusBadge status={order.status} />
+                      </td>
+                      <td className="py-3 pl-3 text-right whitespace-nowrap">
+                        {nextAction && (
+                          <button
+                            type="button"
+                            disabled={busyAction === order._id}
+                            onClick={() => handleOrderStep(order, nextAction.next)}
+                            className="px-3 py-1.5 rounded bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors duration-state-change disabled:opacity-50 cursor-pointer"
+                          >
+                            {actionLabel}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
-      </section>
+      </LedgerCard>
     </div>
   );
 };

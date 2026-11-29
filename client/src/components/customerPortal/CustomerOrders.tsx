@@ -1,349 +1,478 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  Box, Typography, Chip, Alert, Pagination, Button, Avatar,
-  Dialog, DialogTitle, DialogContent, DialogActions,
-  IconButton, alpha, Stack, Divider, Container
-} from '@mui/material';
-import { Link as RouterLink } from 'react-router-dom';
-import CloseIcon from '@mui/icons-material/Close';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import WaterIcon from '@mui/icons-material/WaterDrop';
-import AcUnitIcon from '@mui/icons-material/AcUnit';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
-import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
-import LocalShippingIcon from '@mui/icons-material/LocalShipping';
-import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
-import ThumbUpAltOutlinedIcon from '@mui/icons-material/ThumbUpAltOutlined';
-import axios from 'axios';
-
-interface OrderItem {
-  _id: string;
-  quantity: number;
-  productType?: 'normal' | 'cold';
-  notes?: string;
-  status: 'placed' | 'accepted' | 'rejected' | 'delivered' | 'cancelled' | 'completed';
-  createdAt: string;
-  pricePerCan?: number;
-  totalAmount?: number;
-  supplier?: { _id: string; businessName?: string; name?: string;[key: string]: any };
-}
-
-const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: React.ReactElement }> = {
-  placed: { label: 'Placed', color: '#60a5fa', bg: 'rgba(96,165,250,0.08)', icon: <HourglassEmptyIcon sx={{ fontSize: 16 }} /> },
-  accepted: { label: 'Accepted', color: '#34d399', bg: 'rgba(52,211,153,0.08)', icon: <ThumbUpAltOutlinedIcon sx={{ fontSize: 16 }} /> },
-  delivered: { label: 'Delivered', color: '#f59e0b', bg: 'rgba(245,158,11,0.08)', icon: <LocalShippingIcon sx={{ fontSize: 16 }} /> },
-  completed: { label: 'Completed', color: '#22c55e', bg: 'rgba(34,197,94,0.08)', icon: <CheckCircleOutlineIcon sx={{ fontSize: 16 }} /> },
-  cancelled: { label: 'Cancelled', color: '#f87171', bg: 'rgba(248,113,113,0.08)', icon: <CancelOutlinedIcon sx={{ fontSize: 16 }} /> },
-  rejected: { label: 'Rejected', color: '#f87171', bg: 'rgba(248,113,113,0.08)', icon: <CancelOutlinedIcon sx={{ fontSize: 16 }} /> },
-};
+  Ticket,
+  RefreshCw,
+  Wheat,
+  ShoppingBag,
+  Clock,
+  PauseCircle,
+  PlayCircle,
+  RotateCcw,
+  XCircle,
+  Sparkles,
+} from 'lucide-react';
+import { customerApi, formatRupees, formatToken } from '../../utils/api';
+import { useCustomerAuth } from '../../contexts/CustomerAuthContext';
+import type { GrainOrder } from '../../types/graingo';
+import {
+  CustomerHeader,
+  LedgerCard,
+  StatusBadge,
+  EmptyState,
+} from '../shared/GrainGoPrimitives';
+import Footer from '../layout/Footer';
 
 const CustomerOrders: React.FC = () => {
-  const [orders, setOrders] = useState<OrderItem[]>([]);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [error, setError] = useState('');
-  const [selectedOrder, setSelectedOrder] = useState<OrderItem | null>(null);
+  const { customer, isAuthenticated, loginDemoCustomer, loading: authLoading } = useCustomerAuth();
+  const [orders, setOrders] = useState<GrainOrder[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState('');
 
-  const fetchOrders = async (p = 1) => {
+  const fetchOrders = useCallback(async () => {
+    if (!isAuthenticated) return;
+    setLoading(true);
     try {
-      const res = await axios.get(`/api/orders/customer?page=${p}&limit=10`);
-      setOrders(res.data.orders);
-      setTotalPages(res.data.totalPages || 1);
-    } catch (e: any) {
-      setError(e.response?.data?.message || 'Failed to load orders');
+      const res = await customerApi.get<{ orders: GrainOrder[] }>('/orders/customer');
+      setOrders(res.data.orders || []);
+    } catch {
+      setFeedback('Could not load your orders right now.');
+    } finally {
+      setLoading(false);
     }
-  };
-
-  const confirmReceived = async (orderId: string) => {
-    try {
-      await axios.post(`/api/orders/customer/${orderId}/confirm`);
-      await fetchOrders(page);
-    } catch (e: any) {
-      setError(e.response?.data?.message || 'Failed to confirm receipt');
-    }
-  };
-
-  const cancelOrder = async (orderId: string) => {
-    try {
-      if (!window.confirm('Cancel this order?')) return;
-      await axios.post(`/api/orders/customer/${orderId}/cancel`);
-      await fetchOrders(page);
-    } catch (e: any) {
-      setError(e.response?.data?.message || 'Failed to cancel order');
-    }
-  };
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    fetchOrders(page);
-    const interval = setInterval(() => fetchOrders(page), 15000);
-    return () => clearInterval(interval);
-  }, [page]);
+    fetchOrders();
+    if (!isAuthenticated) return;
+    const timer = setInterval(fetchOrders, 15000);
+    return () => clearInterval(timer);
+  }, [fetchOrders, isAuthenticated]);
+
+  const grindingOrders = useMemo(
+    () => orders.filter((o) => o.orderType === 'CUSTOM_GRINDING'),
+    [orders]
+  );
+  const readymadeOrders = useMemo(
+    () => orders.filter((o) => o.orderType === 'READYMADE_ATTA'),
+    [orders]
+  );
+
+  const handleCancel = async (orderId: string) => {
+    setBusyId(orderId);
+    setFeedback('');
+    try {
+      await customerApi.post(`/orders/customer/${orderId}/cancel`);
+      setFeedback('Reservation cancelled.');
+      await fetchOrders();
+    } catch (err: any) {
+      setFeedback(err.response?.data?.message || 'Unable to cancel this order.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleSubscription = async (order: GrainOrder) => {
+    setBusyId(order._id);
+    setFeedback('');
+    try {
+      await customerApi.patch(`/orders/customer/${order._id}/subscription`, {
+        subscriptionActive: !order.subscriptionActive,
+      });
+      setFeedback(
+        order.subscriptionActive
+          ? 'Monthly atta subscription paused.'
+          : 'Monthly atta subscription resumed.'
+      );
+      await fetchOrders();
+    } catch (err: any) {
+      setFeedback(err.response?.data?.message || 'Unable to update subscription.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReorder = async (orderId: string) => {
+    setBusyId(orderId);
+    setFeedback('');
+    try {
+      await customerApi.post(`/orders/customer/${orderId}/reorder`);
+      setFeedback('Quick reorder placed! Your fresh atta pack is queued.');
+      await fetchOrders();
+    } catch (err: any) {
+      setFeedback(err.response?.data?.message || 'Unable to reorder right now.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
-    <Box sx={{ minHeight: '100vh', width: '100%', bgcolor: '#080C18' }}>
+    <div className="min-h-screen flex flex-col bg-background">
+      <CustomerHeader />
 
-      {/* ── TOP BAR ── */}
-      <Box sx={{ backdropFilter: 'blur(24px)', bgcolor: 'rgba(8,12,24,0.9)', borderBottom: '1px solid rgba(0,229,255,0.08)', position: 'sticky', top: 0, zIndex: 100 }}>
-        <Container maxWidth="xl">
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 1.5 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <IconButton component={RouterLink} to="/customer" size="small"
-                sx={{ color: 'rgba(255,255,255,0.5)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 2, '&:hover': { color: '#00E5FF', borderColor: 'rgba(0,229,255,0.3)' } }}>
-                <ArrowBackIcon fontSize="small" />
-              </IconButton>
-              <Box>
-                <Typography fontWeight={900} sx={{ color: '#fff', lineHeight: 1.1, fontSize: '1rem' }}>My Orders</Typography>
-                <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.3)' }}>Track your deliveries</Typography>
-              </Box>
-            </Box>
-            <Chip label={`${orders.length} orders`} size="small"
-              sx={{ bgcolor: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.4)', border: '1px solid rgba(255,255,255,0.08)', fontSize: '0.72rem', height: 24 }} />
-          </Box>
-        </Container>
-      </Box>
+      <main className="flex-1 max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-secondary">
+              Live Queue &amp; Order Ledger
+            </p>
+            <h1 className="font-display font-bold text-3xl text-on-surface mt-0.5">
+              My Grinding Tokens &amp; Atta Orders
+            </h1>
+          </div>
 
-      {/* ── CONTENT ── */}
-      <Container maxWidth="xl" sx={{ py: 4 }}>
-        {error && (
-          <Alert severity="error" sx={{ mb: 3, borderRadius: 2, bgcolor: 'rgba(239,68,68,0.08)', color: '#f87171', border: '1px solid rgba(239,68,68,0.2)' }}>
-            {error}
-          </Alert>
-        )}
+          {isAuthenticated && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={fetchOrders}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-outline bg-surface-container-lowest text-xs font-bold text-on-surface hover:border-primary cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                Refresh Live Queue
+              </button>
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-primary text-on-primary text-xs font-bold hover:bg-primary-container"
+              >
+                Book New Slot
+              </Link>
+            </div>
+          )}
+        </div>
 
-        {orders.length === 0 && !error ? (
-          <Box sx={{ textAlign: 'center', py: 16 }}>
-            <WaterIcon sx={{ fontSize: 56, color: 'rgba(255,255,255,0.08)', mb: 2 }} />
-            <Typography color="rgba(255,255,255,0.2)" fontWeight={700} variant="h6">No orders yet</Typography>
-            <Typography color="rgba(255,255,255,0.15)" variant="body2" sx={{ mt: 1, mb: 3 }}>Place your first water delivery order</Typography>
-            <Button variant="contained" component={RouterLink} to="/customer"
-              sx={{ background: 'linear-gradient(90deg, #00E5FF, #0080FF)', color: '#fff', textTransform: 'none', fontWeight: 700, borderRadius: 2.5, boxShadow: '0 8px 24px rgba(0,229,255,0.2)' }}>
-              Browse Suppliers
-            </Button>
-          </Box>
-        ) : (
-          <Stack spacing={2}>
-            {orders.map((order) => {
-              const cfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.placed;
-              const isCold = order.productType === 'cold';
-
-              return (
-                <Box
-                  key={order._id}
-                  onClick={() => setSelectedOrder(order)}
-                  sx={{
-                    display: 'flex', cursor: 'pointer', borderRadius: 3,
-                    border: '1px solid rgba(255,255,255,0.06)',
-                    bgcolor: 'rgba(255,255,255,0.02)',
-                    overflow: 'hidden',
-                    transition: 'all 0.25s',
-                    '&:hover': {
-                      bgcolor: 'rgba(255,255,255,0.04)',
-                      border: `1px solid ${alpha(cfg.color, 0.3)}`,
-                      boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
-                      transform: 'translateX(4px)',
-                    }
-                  }}
+        {!isAuthenticated ? (
+          <div className="max-w-lg mx-auto my-8">
+            <LedgerCard
+              title="Sign In to Track Your Live Token"
+              subtitle="View real-time serving token progress, estimated wait minutes, and monthly atta subscriptions."
+            >
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={() => loginDemoCustomer()}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors duration-state-change cursor-pointer"
                 >
-                  {/* Colored left status bar */}
-                  <Box sx={{ width: 4, flexShrink: 0, bgcolor: cfg.color, boxShadow: `0 0 12px ${cfg.color}` }} />
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    {authLoading
+                      ? 'Signing in...'
+                      : 'Open Demo Household Account (Priya Deshmukh)'}
+                  </span>
+                </button>
+                <Link
+                  to="/customer/login"
+                  className="block w-full text-center py-2.5 px-4 rounded border border-outline text-xs font-bold text-on-surface hover:border-primary"
+                >
+                  Sign In with Phone &amp; PIN
+                </Link>
+              </div>
+            </LedgerCard>
+          </div>
+        ) : (
+          <div className="space-y-8">
+            {feedback && (
+              <div className="px-4 py-3 rounded bg-surface-variant border border-primary/30 text-primary text-xs font-bold">
+                {feedback}
+              </div>
+            )}
 
-                  {/* Content */}
-                  <Box sx={{ flex: 1, p: { xs: 2, md: 3 }, display: 'flex', alignItems: 'center', gap: { xs: 2, md: 3 }, flexWrap: 'wrap' }}>
-                    {/* Icon + title */}
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
-                      <Avatar sx={{
-                        width: 48, height: 48,
-                        bgcolor: isCold ? alpha('#B200FF', 0.15) : alpha('#00E5FF', 0.12),
-                        color: isCold ? '#E0B3FF' : '#00E5FF',
-                        border: `1.5px solid ${isCold ? alpha('#B200FF', 0.3) : alpha('#00E5FF', 0.25)}`,
-                        flexShrink: 0,
-                      }}>
-                        {isCold ? <AcUnitIcon sx={{ fontSize: 22 }} /> : <WaterIcon sx={{ fontSize: 22 }} />}
-                      </Avatar>
-                      <Box sx={{ minWidth: 0 }}>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.3 }}>
-                          <Typography fontWeight={800} sx={{ color: '#fff', fontSize: '0.95rem' }}>
-                            {order.quantity} can{order.quantity !== 1 ? 's' : ''}
-                          </Typography>
-                          <Chip label={isCold ? 'Cold' : 'Normal'} size="small"
-                            sx={{
-                              height: 18, fontSize: '0.6rem', fontWeight: 800,
-                              bgcolor: isCold ? alpha('#B200FF', 0.1) : alpha('#00E5FF', 0.08),
-                              color: isCold ? '#E0B3FF' : '#00E5FF',
-                            }} />
-                        </Box>
-                        <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.3)' }}>
-                          {new Date(order.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                          {' · '}
-                          {new Date(order.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                        </Typography>
-                      </Box>
-                    </Box>
+            {/* Section 1: Live Custom Grinding Token Tracker */}
+            <section className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display font-bold text-xl text-on-surface flex items-center gap-2">
+                  <Ticket className="w-5 h-5 text-secondary" />
+                  <span>Custom Grinding Reservations ({grindingOrders.length})</span>
+                </h2>
+                <span className="text-xs text-on-surface-variant">
+                  Signed in as <strong>{customer?.name}</strong>
+                </span>
+              </div>
 
-                    {/* Price per can */}
-                    {order.pricePerCan && (
-                      <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-                        <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.3)', display: 'block' }}>Price</Typography>
-                        <Typography fontWeight={800} sx={{ color: '#fff', fontSize: '0.9rem' }}>₹{order.pricePerCan}/can</Typography>
-                      </Box>
-                    )}
-
-                    {/* Total */}
-                    {order.totalAmount !== undefined && (
-                      <Box>
-                        <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.3)', display: 'block' }}>Total</Typography>
-                        <Typography fontWeight={900} sx={{ color: '#00E5FF', fontSize: '1rem' }}>₹{order.totalAmount}</Typography>
-                      </Box>
-                    )}
-
-                    {/* Order ID */}
-                    <Box sx={{ display: { xs: 'none', md: 'block' }, ml: 'auto' }}>
-                      <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.2)', fontFamily: 'monospace', fontSize: '0.7rem' }}>
-                        #{order._id.slice(-8).toUpperCase()}
-                      </Typography>
-                    </Box>
-
-                    {/* Status chip */}
-                    <Chip
-                      icon={React.cloneElement(cfg.icon, { sx: { fontSize: '14px !important', color: `${cfg.color} !important` } })}
-                      label={cfg.label}
-                      size="small"
-                      sx={{
-                        bgcolor: cfg.bg, color: cfg.color,
-                        border: `1px solid ${alpha(cfg.color, 0.3)}`,
-                        fontWeight: 700, fontSize: '0.75rem', height: 28,
-                        ml: { xs: 0, md: 'auto' }
-                      }}
-                    />
-                  </Box>
-                </Box>
-              );
-            })}
-          </Stack>
-        )}
-
-        {totalPages > 1 && (
-          <Box mt={5} display="flex" justifyContent="center">
-            <Pagination
-              count={totalPages}
-              page={page}
-              onChange={(_, p) => { setPage(p); fetchOrders(p); }}
-              sx={{
-                '& .MuiPaginationItem-root': {
-                  color: 'rgba(255,255,255,0.4)',
-                  border: '1px solid rgba(255,255,255,0.08)',
-                  '&.Mui-selected': {
-                    bgcolor: alpha('#00E5FF', 0.15),
-                    color: '#00E5FF',
-                    borderColor: alpha('#00E5FF', 0.3),
+              {grindingOrders.length === 0 ? (
+                <EmptyState
+                  icon={<Wheat className="w-6 h-6" />}
+                  title="No grinding slots booked yet"
+                  description="Pick a nearby Chakki to reserve a live token for your Wheat, Jowar, Makka, Bajra, or Multigrain."
+                  action={
+                    <Link
+                      to="/"
+                      className="px-4 py-2 rounded bg-primary text-on-primary text-xs font-bold"
+                    >
+                      Discover Nearby Chakkis
+                    </Link>
                   }
-                }
-              }}
-            />
-          </Box>
-        )}
-      </Container>
+                />
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  {grindingOrders.map((order) => {
+                    const serving = order.supplier?.currentServingToken || 0;
+                    const myToken = order.tokenNumber || 0;
+                    const tokensAhead = Math.max(0, myToken - serving);
+                    const estWait =
+                      order.status === 'READY' || order.status === 'COMPLETED'
+                        ? 0
+                        : tokensAhead * 12;
+                    const progressPct =
+                      order.status === 'COMPLETED' || order.status === 'READY'
+                        ? 100
+                        : order.status === 'GRINDING_IN_PROGRESS'
+                          ? 85
+                          : myToken > 0
+                            ? Math.min(95, Math.max(12, Math.round((serving / myToken) * 100)))
+                            : 10;
 
-      {/* ── DETAIL DIALOG ── */}
-      <Dialog
-        open={!!selectedOrder}
-        onClose={() => setSelectedOrder(null)}
-        maxWidth="sm" fullWidth
-        PaperProps={{
-          sx: {
-            bgcolor: '#0D1220',
-            border: '1px solid rgba(0,229,255,0.12)',
-            borderRadius: 4,
-            boxShadow: '0 32px 80px rgba(0,0,0,0.7)',
-          }
-        }}
-      >
-        {selectedOrder && (() => {
-          const cfg = STATUS_CONFIG[selectedOrder.status] || STATUS_CONFIG.placed;
-          const isCold = selectedOrder.productType === 'cold';
-          const rows = [
-            { label: 'Product', value: isCold ? 'Cold Water' : 'Normal Water', highlight: false, accent: isCold ? '#E0B3FF' : '#00E5FF' },
-            { label: 'Quantity', value: `${selectedOrder.quantity} can${selectedOrder.quantity !== 1 ? 's' : ''}` },
-            ...(selectedOrder.pricePerCan !== undefined ? [{ label: 'Price/can', value: `₹${selectedOrder.pricePerCan.toFixed(2)}` }] : []),
-            ...(selectedOrder.totalAmount !== undefined ? [{ label: 'Total', value: `₹${selectedOrder.totalAmount}`, highlight: true }] : []),
-            { label: 'Placed on', value: new Date(selectedOrder.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) },
-          ];
-          return (
-            <>
-              <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.06)', pb: 2 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                  <Avatar sx={{ width: 40, height: 40, bgcolor: isCold ? alpha('#B200FF', 0.15) : alpha('#00E5FF', 0.12), color: isCold ? '#E0B3FF' : '#00E5FF' }}>
-                    {isCold ? <AcUnitIcon sx={{ fontSize: 20 }} /> : <WaterIcon sx={{ fontSize: 20 }} />}
-                  </Avatar>
-                  <Box>
-                    <Typography fontWeight={900} sx={{ color: '#fff', lineHeight: 1.1, fontSize: '1rem' }}>Order Details</Typography>
-                    <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.3)', fontFamily: 'monospace' }}>
-                      #{selectedOrder._id.slice(-8).toUpperCase()}
-                    </Typography>
-                  </Box>
-                </Box>
-                <IconButton onClick={() => setSelectedOrder(null)} size="small"
-                  sx={{ color: 'rgba(255,255,255,0.4)', '&:hover': { color: '#fff', bgcolor: 'rgba(255,255,255,0.06)' } }}>
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </DialogTitle>
+                    return (
+                      <article
+                        key={order._id}
+                        className="bg-surface-container-lowest border border-outline rounded overflow-hidden flex flex-col"
+                      >
+                        {/* Ticket Header */}
+                        <div className="px-5 py-3.5 bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-3">
+                          <div>
+                            <p className="font-display font-bold text-base text-on-surface">
+                              {order.supplier?.businessName || 'Chakki Mill'}
+                            </p>
+                            <p className="text-xs font-mono-tabular text-on-surface-variant mt-0.5">
+                              {order.slotDate ? String(order.slotDate).slice(0, 10) : ''} ·{' '}
+                              {order.slotTime}
+                            </p>
+                          </div>
+                          <StatusBadge status={order.status} />
+                        </div>
 
-              <DialogContent sx={{ mt: 2 }}>
-                {/* Status banner */}
-                <Box sx={{ p: 2, borderRadius: 2.5, bgcolor: cfg.bg, border: `1px solid ${alpha(cfg.color, 0.2)}`, display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
-                  {React.cloneElement(cfg.icon, { sx: { fontSize: 20, color: cfg.color } })}
-                  <Box>
-                    <Typography variant="caption" sx={{ color: alpha(cfg.color, 0.7), fontWeight: 700, textTransform: 'uppercase', fontSize: '0.65rem', letterSpacing: 1 }}>Status</Typography>
-                    <Typography fontWeight={900} sx={{ color: cfg.color, lineHeight: 1 }}>{cfg.label}</Typography>
-                  </Box>
-                </Box>
+                        {/* Live Token Queue Board */}
+                        <div className="p-5 space-y-4">
+                          <div className="grid grid-cols-3 gap-2.5 text-center">
+                            <div className="p-3 rounded bg-surface-container-low border border-outline-variant">
+                              <p className="text-[11px] font-bold text-on-surface-variant">
+                                Your Token
+                              </p>
+                              <p className="font-mono-tabular text-2xl font-bold text-primary mt-0.5">
+                                {formatToken(myToken)}
+                              </p>
+                            </div>
+                            <div className="p-3 rounded bg-surface-container-low border border-outline-variant">
+                              <p className="text-[11px] font-bold text-on-surface-variant">
+                                Serving Now
+                              </p>
+                              <p className="font-mono-tabular text-2xl font-bold text-secondary mt-0.5">
+                                {formatToken(serving)}
+                              </p>
+                            </div>
+                            <div className="p-3 rounded bg-surface-container-low border border-outline-variant">
+                              <p className="text-[11px] font-bold text-on-surface-variant">
+                                Est. Turn
+                              </p>
+                              <p className="font-mono-tabular text-2xl font-bold text-on-surface mt-0.5">
+                                {order.status === 'CANCELLED'
+                                  ? '—'
+                                  : estWait === 0
+                                    ? 'Now'
+                                    : `${estWait}m`}
+                              </p>
+                            </div>
+                          </div>
 
-                {/* Details */}
-                <Stack spacing={0} sx={{ bgcolor: 'rgba(255,255,255,0.02)', borderRadius: 2.5, border: '1px solid rgba(255,255,255,0.06)', overflow: 'hidden' }}>
-                  {rows.map((row: any, i) => (
-                    <Box key={i}>
-                      {i > 0 && <Divider sx={{ borderColor: 'rgba(255,255,255,0.04)' }} />}
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', px: 2.5, py: 1.8 }}>
-                        <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.4)', fontWeight: 500 }}>{row.label}</Typography>
-                        <Typography variant="body2" fontWeight={800} sx={{ color: row.accent || (row.highlight ? '#00E5FF' : '#fff') }}>{row.value}</Typography>
-                      </Box>
-                    </Box>
+                          {/* Queue Progress Meter */}
+                          {order.status !== 'CANCELLED' && (
+                            <div>
+                              <div className="flex items-center justify-between text-[11px] font-bold text-on-surface-variant mb-1.5">
+                                <span className="flex items-center gap-1">
+                                  <Clock className="w-3.5 h-3.5 text-secondary" />
+                                  {order.status === 'READY'
+                                    ? 'Fresh Atta Ready for Pickup'
+                                    : order.status === 'GRINDING_IN_PROGRESS'
+                                      ? 'Your grain is currently being stone-milled'
+                                      : tokensAhead === 0
+                                        ? 'Your token is up next'
+                                        : `${tokensAhead} token(s) ahead in queue`}
+                                </span>
+                                <span className="font-mono-tabular">{progressPct}%</span>
+                              </div>
+                              <div className="h-2 w-full rounded-full bg-surface-container border border-outline-variant overflow-hidden">
+                                <div
+                                  className="h-full bg-primary transition-[width] duration-progress-fill"
+                                  style={{ width: `${progressPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Grain & Bill Ledger */}
+                          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs pt-3 border-t border-outline-variant">
+                            <p className="text-on-surface-variant">
+                              Grain:{' '}
+                              <strong className="text-on-surface">
+                                {order.grainType} ·{' '}
+                                <span className="font-mono-tabular">{order.approxWeightKg} kg</span>
+                              </strong>
+                            </p>
+                            <p className="text-on-surface-variant">
+                              Texture:{' '}
+                              <strong className="text-on-surface">{order.grindingTexture}</strong>
+                            </p>
+                            <p className="text-on-surface-variant">
+                              Safai Cleaning:{' '}
+                              <strong className="text-on-surface">
+                                {order.needsCleaning ? 'Yes' : 'No'}
+                              </strong>
+                            </p>
+                            <p className="text-on-surface-variant">
+                              Service:{' '}
+                              <strong className="text-on-surface">
+                                {order.serviceMode === 'HOME_PICKUP_DELIVERY'
+                                  ? 'Home Pickup & Delivery'
+                                  : 'Self Drop & Pickup'}
+                              </strong>
+                            </p>
+                          </div>
+
+                          <div className="flex items-center justify-between pt-3 border-t border-outline-variant">
+                            <div>
+                              <span className="text-[11px] text-on-surface-variant block">
+                                Total Bill
+                              </span>
+                              <span className="font-mono-tabular text-lg font-bold text-primary">
+                                {formatRupees(order.priceBreakdown?.totalAmount || 0)}
+                              </span>
+                            </div>
+
+                            {['TOKEN_BOOKED', 'GRAIN_RECEIVED'].includes(order.status) && (
+                              <button
+                                type="button"
+                                disabled={busyId === order._id}
+                                onClick={() => handleCancel(order._id)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-error/40 text-error text-xs font-bold hover:bg-error-container transition-colors duration-state-change cursor-pointer"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                Cancel Slot
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Section 2: Readymade Atta Orders & Monthly Subscriptions */}
+            <section className="space-y-4">
+              <h2 className="font-display font-bold text-xl text-on-surface flex items-center gap-2">
+                <ShoppingBag className="w-5 h-5 text-primary" />
+                <span>Readymade Atta &amp; Monthly Subscriptions ({readymadeOrders.length})</span>
+              </h2>
+
+              {readymadeOrders.length === 0 ? (
+                <EmptyState
+                  icon={<ShoppingBag className="w-6 h-6" />}
+                  title="No readymade atta orders yet"
+                  description="Order fresh stone-milled 5kg, 10kg, or 25kg atta packs with optional monthly auto-delivery."
+                />
+              ) : (
+                <div className="space-y-4">
+                  {readymadeOrders.map((order) => (
+                    <article
+                      key={order._id}
+                      className="bg-surface-container-lowest border border-outline rounded overflow-hidden"
+                    >
+                      <div className="px-5 py-3.5 bg-surface-container-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <span className="font-display font-bold text-base text-on-surface">
+                            {order.supplier?.businessName || 'Chakki Mill'}
+                          </span>
+                          {order.isMonthlySubscription && (
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                order.subscriptionActive
+                                  ? 'bg-secondary-container/35 text-secondary border-secondary/40'
+                                  : 'bg-surface-container text-on-surface-variant border-outline-variant'
+                              }`}
+                            >
+                              {order.subscriptionActive
+                                ? `Monthly Auto-Delivery · Day ${order.subscriptionDayOfMonth}`
+                                : 'Subscription Paused'}
+                            </span>
+                          )}
+                        </div>
+                        <StatusBadge status={order.status} />
+                      </div>
+
+                      <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="space-y-1.5">
+                          {(order.items || []).map((item, idx) => (
+                            <p key={idx} className="text-sm text-on-surface">
+                              <strong>{item.name}</strong> ·{' '}
+                              <span className="font-mono-tabular">
+                                {item.packSizeKg} kg × {item.quantity}
+                              </span>{' '}
+                              <span className="text-on-surface-variant font-mono-tabular">
+                                ({formatRupees(item.unitPrice * item.quantity)})
+                              </span>
+                            </p>
+                          ))}
+                          {order.isMonthlySubscription && order.nextSubscriptionDate && (
+                            <p className="text-xs text-secondary font-semibold">
+                              Next scheduled delivery:{' '}
+                              <span className="font-mono-tabular">
+                                {String(order.nextSubscriptionDate).slice(0, 10)}
+                              </span>
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                          <span className="font-mono-tabular text-lg font-bold text-primary mr-2">
+                            {formatRupees(order.priceBreakdown?.totalAmount || 0)}
+                          </span>
+
+                          {order.isMonthlySubscription && (
+                            <button
+                              type="button"
+                              disabled={busyId === order._id}
+                              onClick={() => handleToggleSubscription(order)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded border border-outline text-xs font-bold text-on-surface hover:border-primary cursor-pointer"
+                            >
+                              {order.subscriptionActive ? (
+                                <>
+                                  <PauseCircle className="w-3.5 h-3.5 text-secondary" />
+                                  Pause Subscription
+                                </>
+                              ) : (
+                                <>
+                                  <PlayCircle className="w-3.5 h-3.5 text-primary" />
+                                  Resume Subscription
+                                </>
+                              )}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={busyId === order._id}
+                            onClick={() => handleReorder(order._id)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-primary text-on-primary text-xs font-bold hover:bg-primary-container cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Quick Reorder
+                          </button>
+                        </div>
+                      </div>
+                    </article>
                   ))}
-                </Stack>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </main>
 
-                {selectedOrder.notes && (
-                  <Box sx={{ mt: 2.5, p: 2.5, bgcolor: 'rgba(255,255,255,0.02)', borderRadius: 2.5, border: '1px solid rgba(255,255,255,0.05)' }}>
-                    <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, display: 'block', mb: 0.8 }}>Notes</Typography>
-                    <Typography sx={{ color: 'rgba(255,255,255,0.7)', fontStyle: 'italic', fontSize: '0.9rem' }}>"{selectedOrder.notes}"</Typography>
-                  </Box>
-                )}
-              </DialogContent>
-
-              <DialogActions sx={{ p: 3, pt: 2, borderTop: '1px solid rgba(255,255,255,0.06)', gap: 1 }}>
-                {['placed', 'accepted'].includes(selectedOrder.status) && (
-                  <Button variant="outlined" color="error"
-                    onClick={() => { cancelOrder(selectedOrder._id); setSelectedOrder(null); }}
-                    sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, borderColor: 'rgba(248,113,113,0.3)', color: '#f87171', '&:hover': { bgcolor: 'rgba(248,113,113,0.05)', borderColor: '#f87171' } }}>
-                    Cancel Order
-                  </Button>
-                )}
-                {selectedOrder.status === 'delivered' && (
-                  <Button variant="contained"
-                    onClick={() => { confirmReceived(selectedOrder._id); setSelectedOrder(null); }}
-                    sx={{ textTransform: 'none', fontWeight: 800, borderRadius: 2, background: 'linear-gradient(90deg, #22c55e, #16a34a)', boxShadow: '0 8px 20px rgba(34,197,94,0.25)' }}>
-                    ✓ Confirm Received
-                  </Button>
-                )}
-                <Button onClick={() => setSelectedOrder(null)}
-                  sx={{ textTransform: 'none', color: 'rgba(255,255,255,0.4)', fontWeight: 600, ml: 'auto', '&:hover': { color: '#fff', bgcolor: 'rgba(255,255,255,0.05)' } }}>
-                  Close
-                </Button>
-              </DialogActions>
-            </>
-          );
-        })()}
-      </Dialog>
-    </Box>
+      <Footer />
+    </div>
   );
 };
 

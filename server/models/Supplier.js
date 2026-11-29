@@ -115,7 +115,7 @@ const supplierSchema = new mongoose.Schema({
   },
   cleaningChargePerKg: {
     type: Number,
-    default: 2,
+    default: 0,
     min: 0
   },
   pickupDeliveryCharge: {

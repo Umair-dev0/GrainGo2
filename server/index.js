@@ -23,7 +23,7 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'GrainGo' });
 });
 
-// GrainGo API Routes (Water-can & late-fee routes removed)
+// GrainGo API Routes
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/customer-auth', require('./routes/customerAuth'));
 app.use('/api/slots', require('./routes/slots'));

@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Store } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { CustomerHeader, LedgerCard } from '../shared/GrainGoPrimitives';
+import Footer from '../layout/Footer';
 
 const Register: React.FC = () => {
   const { register, loading } = useAuth();
   const navigate = useNavigate();
+
   const [form, setForm] = useState({
     businessName: '',
     name: '',
@@ -19,136 +23,137 @@ const Register: React.FC = () => {
     e.preventDefault();
     setError('');
     try {
-      await register(form);
-      navigate('/owner/dashboard');
+      await register({
+        businessName: form.businessName.trim(),
+        name: form.name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        address: form.address.trim(),
+        password: form.password,
+      });
+      navigate('/owner/dashboard', { replace: true });
     } catch (err: any) {
       setError(err.message || 'Registration failed');
     }
   };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col justify-center px-6 py-12">
-      <div className="max-w-lg w-full mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <Link to="/" className="font-display font-bold text-2xl text-primary">
-            GrainGo
-          </Link>
-          <Link to="/login" className="text-xs font-semibold text-primary hover:underline">
-            Already registered? Sign In
-          </Link>
-        </div>
-
-        <div className="rounded border border-outline bg-surface-container-lowest overflow-hidden">
-          <div className="px-6 py-4 bg-surface-container-low border-b border-outline-variant">
-            <h1 className="font-display font-bold text-xl text-on-surface">Register Your Chakki Mill</h1>
-            <p className="text-xs text-on-surface-variant mt-0.5">
-              List your stone flour mill on GrainGo to accept token bookings and sell fresh packaged atta.
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="p-6 space-y-4">
+    <div className="min-h-screen flex flex-col bg-background">
+      <CustomerHeader />
+      <main className="flex-1 max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-10 flex items-center justify-center">
+        <div className="w-full max-w-lg animate-surface-enter">
+          <LedgerCard
+            title="Register Your Chakki Mill"
+            subtitle="Accept online grain grinding token bookings and sell fresh packaged atta directly to your neighbourhood."
+          >
             {error && (
-              <div className="p-3 rounded border border-error bg-error-container text-xs font-semibold text-on-error-container">
+              <div className="mb-4 px-3.5 py-2.5 rounded bg-error-container border border-error/30 text-on-error-container text-xs font-bold">
                 {error}
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-on-surface mb-1">
+                    Chakki Business Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.businessName}
+                    onChange={(e) => setForm({ ...form, businessName: e.target.value })}
+                    placeholder="e.g. Shree Datta Flour Mill"
+                    className="w-full px-3 py-2.5 rounded border border-outline bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-on-surface mb-1">
+                    Owner Full Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="e.g. Prakash Joshi"
+                    className="w-full px-3 py-2.5 rounded border border-outline bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-on-surface mb-1">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    placeholder="mill@example.com"
+                    className="w-full px-3 py-2.5 rounded border border-outline bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-on-surface mb-1">Phone Number</label>
+                  <input
+                    type="tel"
+                    required
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    placeholder="10-digit phone"
+                    className="w-full px-3 py-2.5 rounded border border-outline bg-surface-container-lowest text-sm font-mono-tabular text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
+
               <div>
-                <label htmlFor="reg-biz" className="block text-xs font-bold text-on-surface-variant mb-1">
-                  Chakki / Mill Name
+                <label className="block text-xs font-bold text-on-surface mb-1">
+                  Mill Shop Address
                 </label>
                 <input
-                  id="reg-biz"
+                  type="text"
                   required
-                  value={form.businessName}
-                  onChange={(e) => setForm({ ...form, businessName: e.target.value })}
-                  placeholder="Shree Ambika Flour Mill"
-                  className="w-full px-3 py-2 rounded border border-outline-variant text-sm"
+                  value={form.address}
+                  onChange={(e) => setForm({ ...form, address: e.target.value })}
+                  placeholder="Shop number, street, locality"
+                  className="w-full px-3 py-2.5 rounded border border-outline bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-primary"
                 />
               </div>
+
               <div>
-                <label htmlFor="reg-name" className="block text-xs font-bold text-on-surface-variant mb-1">
-                  Owner Name
-                </label>
+                <label className="block text-xs font-bold text-on-surface mb-1">Password</label>
                 <input
-                  id="reg-name"
+                  type="password"
                   required
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Rajesh Deshpande"
-                  className="w-full px-3 py-2 rounded border border-outline-variant text-sm"
+                  minLength={6}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  placeholder="Minimum 6 characters"
+                  className="w-full px-3 py-2.5 rounded border border-outline bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-primary"
                 />
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="reg-email" className="block text-xs font-bold text-on-surface-variant mb-1">
-                  Email
-                </label>
-                <input
-                  id="reg-email"
-                  type="email"
-                  required
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-outline-variant text-sm"
-                />
-              </div>
-              <div>
-                <label htmlFor="reg-phone" className="block text-xs font-bold text-on-surface-variant mb-1">
-                  Phone Number
-                </label>
-                <input
-                  id="reg-phone"
-                  required
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  className="w-full px-3 py-2 rounded border border-outline-variant text-sm font-mono-tabular"
-                />
-              </div>
-            </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded bg-primary text-on-primary text-sm font-bold hover:bg-primary-container transition-colors duration-state-change disabled:opacity-50 cursor-pointer"
+              >
+                <Store className="w-4 h-4" />
+                <span>{loading ? 'Registering Mill...' : 'Register Chakki on GrainGo'}</span>
+              </button>
+            </form>
 
-            <div>
-              <label htmlFor="reg-addr" className="block text-xs font-bold text-on-surface-variant mb-1">
-                Mill Address
-              </label>
-              <input
-                id="reg-addr"
-                required
-                value={form.address}
-                onChange={(e) => setForm({ ...form, address: e.target.value })}
-                placeholder="Shop No, Lane, Locality"
-                className="w-full px-3 py-2 rounded border border-outline-variant text-sm"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="reg-pass" className="block text-xs font-bold text-on-surface-variant mb-1">
-                Password (min 6 chars)
-              </label>
-              <input
-                id="reg-pass"
-                type="password"
-                minLength={6}
-                required
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                className="w-full px-3 py-2 rounded border border-outline-variant text-sm"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 rounded bg-primary text-on-primary text-sm font-semibold hover:bg-primary-container transition-colors duration-state-change cursor-pointer"
-            >
-              {loading ? 'Creating Mill Account...' : 'Register Chakki Mill'}
-            </button>
-          </form>
+            <p className="text-xs text-center text-on-surface-variant mt-5 pt-4 border-t border-outline-variant">
+              Already have a mill account?{' '}
+              <Link to="/owner/login" className="font-bold text-primary hover:underline">
+                Sign in to Operator Desk
+              </Link>
+            </p>
+          </LedgerCard>
         </div>
-      </div>
+      </main>
+      <Footer />
     </div>
   );
 };

@@ -1,116 +1,74 @@
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { Box } from '@mui/material';
-import { AuthProvider, useAuth } from './contexts/AuthContext.tsx';
-import { CustomerAuthProvider } from './contexts/CustomerAuthContext.tsx';
-import CustomerRegister from './components/customerPortal/CustomerRegister.tsx';
-import CustomerLogin from './components/customerPortal/CustomerLogin.tsx';
-import MarketplaceHome from './components/customerPortal/MarketplaceHome.tsx';
-import OrderForm from './components/customerPortal/OrderForm.tsx';
-import Login from './components/auth/Login.tsx';
-import Register from './components/auth/Register.tsx';
-import Dashboard from './components/dashboard/Dashboard.tsx';
-import CustomerList from './components/customers/CustomerList.tsx';
-import DeliveryList from './components/deliveries/DeliveryList.tsx';
-import DeliveryForm from './components/deliveries/DeliveryForm.tsx';
-import PaymentList from './components/payments/PaymentList.tsx';
-import PaymentForm from './components/payments/PaymentForm.tsx';
-import EmptyCanList from './components/emptyCans/EmptyCanList.tsx';
-import Layout from './components/layout/Layout.tsx';
-import SupplierSettings from './components/settings/SupplierSettings.tsx';
-import SupplierOrders from './components/orders/SupplierOrders.tsx';
-import CustomerOrders from './components/customerPortal/CustomerOrders.tsx';
-import CustomerProfile from './components/customers/CustomerProfile.tsx';
-import LateFeePaymentHistory from './components/payments/LateFeePaymentHistory.tsx';
-import LateFeePaymentFormSimple from './components/payments/LateFeePaymentFormSimple.tsx';
-import OutstandingLateFeesList from './components/payments/OutstandingLateFeesList.tsx';
-import MyLateFees from './components/customerPortal/MyLateFees.tsx';
-/*import LandingPage from './components/LandingPage.tsx';*/
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { CustomerAuthProvider } from './contexts/CustomerAuthContext';
+import MarketplaceHome from './components/customerPortal/MarketplaceHome';
+import OrderForm from './components/customerPortal/OrderForm';
+import CustomerOrders from './components/customerPortal/CustomerOrders';
+import CustomerLogin from './components/customerPortal/CustomerLogin';
+import CustomerRegister from './components/customerPortal/CustomerRegister';
+import Login from './components/auth/Login';
+import Register from './components/auth/Register';
+import Layout from './components/layout/Layout';
+import Dashboard from './components/dashboard/Dashboard';
+import SupplierOrders from './components/orders/SupplierOrders';
+import SupplierSettings from './components/settings/SupplierSettings';
+import CustomerList from './components/customers/CustomerList';
+import CustomerProfile from './components/customers/CustomerProfile';
+import PaymentList from './components/payments/PaymentList';
+import ReviewsList from './components/supplier/ReviewsList';
 
-const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const OwnerProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated } = useAuth();
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
-};
-
-const CustomerProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Lazy import to avoid circulars
-  const { useCustomerAuth } = require('./contexts/CustomerAuthContext.tsx');
-  const { isAuthenticated, loading } = useCustomerAuth();
-  if (loading) return null; // or a spinner if desired
-  return isAuthenticated ? <>{children}</> : <Navigate to="/customer/login" />;
+  return isAuthenticated ? <>{children}</> : <Navigate to="/owner/login" replace />;
 };
 
 const App: React.FC = () => {
   return (
     <AuthProvider>
       <CustomerAuthProvider>
-        <Box sx={{ minHeight: '100vh', width: '100%' }}>
+        <div className="min-h-screen w-full bg-background text-on-background">
           <Routes>
-            {/*<Route path="/" element={<LandingPage />} />*/}
+            {/* Public Customer Marketplace & Chakki Storefront */}
+            <Route path="/" element={<MarketplaceHome />} />
+            <Route path="/customer" element={<MarketplaceHome />} />
+            <Route path="/chakki/:supplierId" element={<OrderForm />} />
+            <Route path="/customer/order" element={<OrderForm />} />
+            <Route path="/customer/orders" element={<CustomerOrders />} />
+            <Route path="/customer/login" element={<CustomerLogin />} />
+            <Route path="/customer/register" element={<CustomerRegister />} />
+
+            {/* Chakki Mill Owner Auth */}
+            <Route path="/owner/login" element={<Login />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/owner/register" element={<Register />} />
             <Route path="/register" element={<Register />} />
 
-            {/* Public customer portal routes */}
-            <Route path="/customer/register" element={<CustomerRegister />} />
-            <Route path="/customer/login" element={<CustomerLogin />} />
-
-            <Route path="/customer" element={
-              <CustomerProtectedRoute>
-                <MarketplaceHome />
-              </CustomerProtectedRoute>
-            }
-            />
-
+            {/* Protected Chakki Mill Owner Portal */}
             <Route
-              path="/customer/order"
+              path="/owner/*"
               element={
-                <CustomerProtectedRoute>
-                  <OrderForm />
-                </CustomerProtectedRoute>
-              }
-            />
-            <Route
-              path="/customer/orders"
-              element={
-                <CustomerProtectedRoute>
-                  <CustomerOrders />
-                </CustomerProtectedRoute>
-              }
-            />
-            <Route
-              path="/customer/late-fees"
-              element={
-                <CustomerProtectedRoute>
-                  <MyLateFees />
-                </CustomerProtectedRoute>
-              }
-            />
-            <Route
-              path="/*"
-              element={
-                <ProtectedRoute>
+                <OwnerProtectedRoute>
                   <Layout>
                     <Routes>
                       <Route path="/" element={<Dashboard />} />
-                      <Route path="/customers" element={<CustomerList />} />
-                      <Route path="/customers/:id/profile" element={<CustomerProfile />} />
-                      <Route path="/deliveries" element={<DeliveryList />} />
-                      <Route path="/deliveries/:id/edit" element={<DeliveryForm />} />
-                      <Route path="/payments" element={<PaymentList />} />
-                      <Route path="/payments/:id/edit" element={<PaymentForm />} />
-                      <Route path="/empty-cans" element={<EmptyCanList />} />
+                      <Route path="/dashboard" element={<Dashboard />} />
                       <Route path="/orders" element={<SupplierOrders />} />
                       <Route path="/settings" element={<SupplierSettings />} />
-                      <Route path="/late-fee-payments" element={<LateFeePaymentHistory />} />
-                      <Route path="/late-fee-payments/new" element={<LateFeePaymentFormSimple />} />
-                      <Route path="/late-fee-payments/outstanding" element={<OutstandingLateFeesList />} />
+                      <Route path="/customers" element={<CustomerList />} />
+                      <Route path="/customers/:id" element={<CustomerProfile />} />
+                      <Route path="/payments" element={<PaymentList />} />
+                      <Route path="/reviews" element={<ReviewsList />} />
+                      <Route path="*" element={<Navigate to="/owner/dashboard" replace />} />
                     </Routes>
                   </Layout>
-                </ProtectedRoute>
+                </OwnerProtectedRoute>
               }
             />
+
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </Box>
+        </div>
       </CustomerAuthProvider>
     </AuthProvider>
   );
