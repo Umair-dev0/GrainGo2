@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+@theme {
+  /* GrainGo Colour Tokens (Light — Neighbourhood Chakki & Grain Ledger) */
+  --color-primary: #023616;
+  --color-on-primary: #FFFFFF;
+  --color-primary-container: #1E4D2B;
+  --color-on-primary-container: #8BBD92;
+
+  --color-secondary: #8A5100;
+  --color-on-secondary: #FFFFFF;
+  --color-secondary-container: #FDAD55;
+  --color-on-secondary-container: #714200;
+
+  --color-tertiary: #282F34;
+  --color-on-tertiary: #FFFFFF;
+  --color-tertiary-container: #3E454B;
+  --color-on-tertiary-container: #ABB2B9;
+
+  --color-error: #BA1A1A;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FFDAD6;
+  --color-on-error-container: #93000A;
+
+  --color-background: #F9FAF0;
+  --color-on-background: #191D16;
+  --color-surface: #F9FAF0;
+  --color-surface-dim: #D9DBD1;
+  --color-surface-bright: #F9FAF0;
+  --color-surface-container-lowest: #FFFFFF;
+  --color-surface-container-low: #F3F5EA;
+  --color-surface-container: #EDEFE4;
+  --color-surface-container-high: #E7E9DF;
+  --color-surface-container-highest: #E1E3D9;
+  --color-on-surface: #191D16;
+  --color-surface-variant: #DDE5DA;
+  --color-on-surface-variant: #414941;
+  --color-outline: #717970;
+  --color-outline-variant: #C1C9BE;
+  --color-inverse-surface: #2E312B;
+  --color-inverse-on-surface: #F0F2E7;
+
+  /* Font Families */
+  --font-display: "Archivo", system-ui, -apple-system, sans-serif;
+  --font-sans: "Recursive", system-ui, -apple-system, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, monospace;
+
+  /* Motion Curves & Durations */
+  --ease-state-change: ease-out;
+  --ease-card-hover: cubic-bezier(0.2, 0, 0, 1);
+  --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-progress-fill: ease-out;
+
+  --transition-duration-state-change: 100ms;
+  --transition-duration-card-hover: 180ms;
+  --transition-duration-surface-enter: 220ms;
+  --transition-duration-progress-fill: 300ms;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-background);
+    color: var(--color-on-background);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes surfaceEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-surface-enter {
+  animation: surfaceEnter 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.duration-state-change {
+  transition-duration: 100ms;
+  transition-timing-function: ease-out;
+}
+
+.duration-card-hover {
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.duration-progress-fill {
+  transition-duration: 300ms;
+  transition-timing-function: ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
